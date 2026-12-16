@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 
 ################################################################################
-# Backport automation commands (used by backport.yml and pr-validate-release.yml)
-# Usage: backport.sh <command>
+# Cherry-pick automation commands (used by multi_branch_cherry_pick.yml and pr_body_validation.yml)
+# Usage: multi_branch_cherry_pick.sh <command>
 # Each workflow step runs one command; inputs come from environment variables.
 #
-#   Command                  Workflow                 Environment
-#   parse                    backport.yml             PR_BODY PR_BRANCH PR_TITLE PR_URL MERGE_SHA BASE_BRANCH PR_NUMBER
-#   validate                 pr-validate-release.yml  PR_BODY PR_BRANCH PR_TITLE PR_NUMBER
-#   configure-git            backport.yml             -
-#   validate-support-branch  backport.yml             SUPPORT_BRANCH
-#   create-feature-branch    backport.yml             SUPPORT_BRANCH TICKET GH_TOKEN
-#   cherry-pick              backport.yml             MERGE_SHA SUPPORT_BRANCH TICKET PR_TITLE
-#   conflict-help            backport.yml             MERGE_SHA SUPPORT_BRANCH TICKET PR_TITLE FEATURE_BRANCH RUN_ID
-#   apply-status             backport.yml             COMMITTED
-#   push                     backport.yml             FEATURE_BRANCH
-#   create-pr                backport.yml             FEATURE_BRANCH SUPPORT_BRANCH TICKET PR_TITLE ORIGINAL_PR ORIGINAL_PR_BODY CONFLICT_RESOLVED GH_TOKEN
+#   Command                Workflow                      Environment
+#   parse                  multi_branch_cherry_pick.yml  PR_BODY PR_BRANCH PR_TITLE PR_URL MERGE_SHA BASE_BRANCH PR_NUMBER
+#   validate               pr_body_validation.yml        PR_BODY PR_BRANCH PR_TITLE PR_NUMBER
+#   configure-git          multi_branch_cherry_pick.yml  -
+#   validate-branch        multi_branch_cherry_pick.yml  SUPPORT_BRANCH
+#   create-feature-branch  multi_branch_cherry_pick.yml  SUPPORT_BRANCH TICKET GH_TOKEN
+#   cherry-pick            multi_branch_cherry_pick.yml  MERGE_SHA SUPPORT_BRANCH TICKET PR_TITLE
+#   conflict-resolve       multi_branch_cherry_pick.yml  MERGE_SHA SUPPORT_BRANCH TICKET PR_TITLE FEATURE_BRANCH RUN_ID
+#   apply-status           multi_branch_cherry_pick.yml  COMMITTED
+#   push                   multi_branch_cherry_pick.yml  FEATURE_BRANCH
+#   create-pr              multi_branch_cherry_pick.yml  FEATURE_BRANCH SUPPORT_BRANCH TICKET PR_TITLE ORIGINAL_PR ORIGINAL_PR_BODY CONFLICT_RESOLVED GH_TOKEN
 ################################################################################
 
 set -euo pipefail
@@ -481,8 +481,8 @@ git config user.name  "GitHub Actions [Backport]"
 git config user.email "github-actions@users.noreply.github.com"
 }
 
-# ── validate-support-branch: Validate support branch exists ─────────────
-cmd_validate_support_branch() {
+# ── validate-branch: Validate support branch exists ─────────────
+cmd_validate_branch() {
 if [ -z "$SUPPORT_BRANCH" ]; then
   echo "❌ FATAL: SUPPORT_BRANCH is empty"
   exit 1
@@ -703,8 +703,8 @@ echo "committed=true" >> "$GITHUB_OUTPUT"
 echo "conflict_count=0" >> "$GITHUB_OUTPUT"
 }
 
-# ── conflict-help: Phase 4b: conflict details and resolution steps ──────
-cmd_conflict_help() {
+# ── conflict-resolve: Phase 4b: conflict details and resolution steps ──────
+cmd_conflict_resolve() {
 echo ""
 echo "============================================================"
 echo "⚠️  BACKPORT CONFLICTS DETECTED"
@@ -859,8 +859,8 @@ gh pr create \
 }
 
 usage() {
-  echo "Usage: backport.sh <command>"
-  echo "Commands: parse validate configure-git validate-support-branch create-feature-branch cherry-pick conflict-help apply-status push create-pr"
+  echo "Usage: multi_branch_cherry_pick.sh <command>"
+  echo "Commands: parse validate configure-git validate-branch create-feature-branch cherry-pick conflict-resolve apply-status push create-pr"
 }
 
 main() {
@@ -868,10 +868,10 @@ main() {
     parse) cmd_parse ;;
     validate) cmd_validate ;;
     configure-git) cmd_configure_git ;;
-    validate-support-branch) cmd_validate_support_branch ;;
+    validate-branch) cmd_validate_branch ;;
     create-feature-branch) cmd_create_feature_branch ;;
     cherry-pick) cmd_cherry_pick ;;
-    conflict-help) cmd_conflict_help ;;
+    conflict-resolve) cmd_conflict_resolve ;;
     apply-status) cmd_apply_status ;;
     push) cmd_push ;;
     create-pr) cmd_create_pr ;;

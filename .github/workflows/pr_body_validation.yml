@@ -36,4 +36,4 @@ jobs:
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
           PR_TITLE:  ${{ github.event.pull_request.title }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: bash .build_tools/cov_docker_script/backport.sh validate
+        run: bash .build_tools/cov_docker_script/multi_branch_cherry_pick.sh validate
