@@ -48,7 +48,7 @@ jobs:
           MERGE_SHA:   ${{ github.event.pull_request.merge_commit_sha }}
           BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
           PR_NUMBER:   ${{ github.event.pull_request.number }}
-        run: bash .build_tools/cov_docker_script/backport_parse_targets.sh
+        run: bash .build_tools/cov_docker_script/backport.sh parse
 
   # ── One matrix run per target branch, fully independent and self-contained ──
   backport:
@@ -92,35 +92,48 @@ jobs:
           sparse-checkout: cov_docker_script
           persist-credentials: false
 
-      # ── 1-3. Configure git, validate support branch, create feature branch ───
+      - name: Configure Git
+        run: bash .build_tools/cov_docker_script/backport.sh configure-git
+
+      # ── 2. Validate support branch exists ────────────────────────────────────
+      - name: Validate support branch exists
+        run: bash .build_tools/cov_docker_script/backport.sh validate-support-branch
+
+      # ── 3. Create or checkout feature branch from support ────────────────────
       - name: Create or checkout feature branch
         id: setup_feature
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash .build_tools/cov_docker_script/backport_prepare_branch.sh
+        run: bash .build_tools/cov_docker_script/backport.sh create-feature-branch
 
-      # ── 4a. Apply merge commit and detect conflicts ─────────────────────
+        # ── 4a. Apply merge commit and detect conflicts ─────────────────────
       - name: "Phase 4a: Cherry-pick and detect conflicts"
         id: cherry_pick
-        run: bash .build_tools/cov_docker_script/backport_cherry_pick.sh
+        run: bash .build_tools/cov_docker_script/backport.sh cherry-pick
 
-      # ── 4b. Show conflict details and manual resolution steps ───────────
+
+        # ── 4b. Show conflict details and manual resolution steps ───────────
       - name: "Phase 4b: Show conflict details and resolution steps"
         if: steps.cherry_pick.outputs.has_conflicts == 'true'
         env:
           FEATURE_BRANCH: ${{ steps.setup_feature.outputs.feature_branch }}
           RUN_ID:         ${{ github.run_id }}
-        run: bash .build_tools/cov_docker_script/backport_conflict_help.sh
+        run: bash .build_tools/cov_docker_script/backport.sh conflict-help
 
       # ── Output consolidation for downstream steps ─────────────────────────────
       - name: Set final apply status
         id: apply
         env:
           COMMITTED: ${{ steps.cherry_pick.outputs.committed }}
-        run: bash .build_tools/cov_docker_script/backport_set_apply_status.sh
+        run: bash .build_tools/cov_docker_script/backport.sh apply-status
 
-      # ── 5-6. Push feature branch and create Pull Request ─────────────────────
-      - name: Push feature branch and create Pull Request
+     # ── 5. Push feature branch ───────────────────────────────────────────────
+      - name: Push feature branch
+        if: steps.apply.outputs.applied == 'true'
+        env:
+          FEATURE_BRANCH: ${{ steps.setup_feature.outputs.feature_branch }}
+        run: bash .build_tools/cov_docker_script/backport.sh push
+      - name: Create Pull Request
         if: steps.apply.outputs.applied == 'true'
         env:
           GH_TOKEN:          ${{ secrets.GITHUB_TOKEN }}
@@ -128,4 +141,4 @@ jobs:
           ORIGINAL_PR:       ${{ env.PR_URL }}
           CONFLICT_RESOLVED: ${{ steps.apply.outputs.conflict_resolved }}
           ORIGINAL_PR_BODY:  ${{ github.event.pull_request.body }}
-        run: bash .build_tools/cov_docker_script/backport_publish.sh
+        run: bash .build_tools/cov_docker_script/backport.sh create-pr
