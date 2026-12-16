@@ -27,12 +27,12 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Scripts live in build_tools_workflows; ref must be develop once merged.
+      # Scripts live in build_tools_workflows.
       - name: Checkout build_tools_workflows scripts
         uses: actions/checkout@v4
         with:
           repository: rdkcentral/build_tools_workflows
-          ref: TEST-PR
+          ref: develop
           path: .build_tools
           sparse-checkout: cov_docker_script
           persist-credentials: false
@@ -82,12 +82,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Scripts live in build_tools_workflows; ref must be develop once merged.
+      # Scripts live in build_tools_workflows.
       - name: Checkout build_tools_workflows scripts
         uses: actions/checkout@v4
         with:
           repository: rdkcentral/build_tools_workflows
-          ref: TEST-PR
+          ref: develop
           path: .build_tools
           sparse-checkout: cov_docker_script
           persist-credentials: false
