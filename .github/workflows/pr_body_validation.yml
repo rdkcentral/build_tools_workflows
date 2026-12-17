@@ -27,7 +27,7 @@ jobs:
           repository: rdkcentral/build_tools_workflows
           ref: develop
           path: .build_tools
-          sparse-checkout: cov_docker_script
+          sparse-checkout: cherry_pick_script
           persist-credentials: false
 
       - name: Validate backport_to
@@ -36,4 +36,4 @@ jobs:
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
           PR_TITLE:  ${{ github.event.pull_request.title }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: bash .build_tools/cov_docker_script/multi_branch_cherry_pick.sh validate
+        run: bash .build_tools/cherry_pick_script/multi_branch_cherry_pick.sh validate
