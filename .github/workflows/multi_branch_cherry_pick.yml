@@ -1,0 +1,144 @@
+name: Shared Backport PR
+
+# Reusable workflow. The event and repository context belong to the caller.
+on:
+  workflow_call:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  # ── Parse the PR once: target branches and their tickets ──────────────────
+  parse:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    outputs:
+      skip:       ${{ steps.info.outputs.skip }}
+      ticket:     ${{ steps.info.outputs.ticket }}
+      branches:   ${{ steps.info.outputs.branches }}
+      merge_sha:  ${{ steps.info.outputs.merge_sha }}
+      pr_title:   ${{ steps.info.outputs.pr_title }}
+      pr_url:     ${{ steps.info.outputs.pr_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Scripts live in build_tools_workflows.
+      - name: Checkout build_tools_workflows scripts
+        uses: actions/checkout@v4
+        with:
+          repository: rdkcentral/build_tools_workflows
+          ref: develop
+          path: .build_tools
+          sparse-checkout: cherry_pick_script
+          persist-credentials: false
+
+      # ── Extract and validate backport_to + ticket ────────────────────────
+      - name: Extract PR info and validate backport_to
+        id: info
+        env:
+          PR_BODY:     ${{ github.event.pull_request.body }}
+          PR_BRANCH:   ${{ github.event.pull_request.head.ref }}
+          PR_TITLE:    ${{ github.event.pull_request.title }}
+          PR_URL:      ${{ github.event.pull_request.html_url }}
+          MERGE_SHA:   ${{ github.event.pull_request.merge_commit_sha }}
+          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+          PR_NUMBER:   ${{ github.event.pull_request.number }}
+        run: bash .build_tools/cherry_pick_script/multi_branch_cherry_pick.sh parse
+
+  # ── One matrix run per target branch, fully independent and self-contained ──
+  backport:
+    needs: parse
+    if: needs.parse.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      # Keyed globally (not per PR/ticket) because the branch-name sequence
+      # (feature/<TICKET>, _1, _2, ...) is shared across every PR for the same
+      # ticket regardless of PR number or target branch, so overlapping runs
+      # can still race to create/push the same candidate branch name.
+      group: backport-serialize
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        target: ${{ fromJson(needs.parse.outputs.branches) }}
+    env:
+      SUPPORT_BRANCH: ${{ matrix.target.support_branch }}
+      TICKET:         ${{ matrix.target.ticket }}
+      MERGE_SHA:      ${{ needs.parse.outputs.merge_sha }}
+      PR_TITLE:       ${{ needs.parse.outputs.pr_title }}
+      PR_URL:         ${{ needs.parse.outputs.pr_url }}
+
+    steps:
+
+      # ── 0. Checkout ──────────────────────────────────────────────────────────
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Scripts live in build_tools_workflows.
+      - name: Checkout build_tools_workflows scripts
+        uses: actions/checkout@v4
+        with:
+          repository: rdkcentral/build_tools_workflows
+          ref: develop
+          path: .build_tools
+          sparse-checkout: cherry_pick_script
+          persist-credentials: false
+
+      - name: Configure Git
+        run: bash .build_tools/cherry_pick_script/multi_branch_cherry_pick.sh configure-git
+
+      # ── 2. Validate support branch exists ────────────────────────────────────
+      - name: Validate support branch exists
+        run: bash .build_tools/cherry_pick_script/multi_branch_cherry_pick.sh validate-branch
+
+      # ── 3. Create or checkout feature branch from support ────────────────────
+      - name: Create or checkout feature branch
+        id: setup_feature
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .build_tools/cherry_pick_script/multi_branch_cherry_pick.sh create-feature-branch
+
+        # ── 4a. Apply merge commit and detect conflicts ─────────────────────
+      - name: "Phase 4a: Cherry-pick and detect conflicts"
+        id: cherry_pick
+        run: bash .build_tools/cherry_pick_script/multi_branch_cherry_pick.sh cherry-pick
+
+
+        # ── 4b. Show conflict details and manual resolution steps ───────────
+      - name: "Phase 4b: Show conflict details and resolution steps"
+        if: steps.cherry_pick.outputs.has_conflicts == 'true'
+        env:
+          FEATURE_BRANCH: ${{ steps.setup_feature.outputs.feature_branch }}
+          RUN_ID:         ${{ github.run_id }}
+        run: bash .build_tools/cherry_pick_script/multi_branch_cherry_pick.sh conflict-resolve
+
+      # ── Output consolidation for downstream steps ─────────────────────────────
+      - name: Set final apply status
+        id: apply
+        env:
+          COMMITTED: ${{ steps.cherry_pick.outputs.committed }}
+        run: bash .build_tools/cherry_pick_script/multi_branch_cherry_pick.sh apply-status
+
+     # ── 5. Push feature branch ───────────────────────────────────────────────
+      - name: Push feature branch
+        if: steps.apply.outputs.applied == 'true'
+        env:
+          FEATURE_BRANCH: ${{ steps.setup_feature.outputs.feature_branch }}
+        run: bash .build_tools/cherry_pick_script/multi_branch_cherry_pick.sh push
+      - name: Create Pull Request
+        if: steps.apply.outputs.applied == 'true'
+        env:
+          GH_TOKEN:          ${{ secrets.GITHUB_TOKEN }}
+          FEATURE_BRANCH:    ${{ steps.setup_feature.outputs.feature_branch }}
+          ORIGINAL_PR:       ${{ env.PR_URL }}
+          CONFLICT_RESOLVED: ${{ steps.apply.outputs.conflict_resolved }}
+          ORIGINAL_PR_BODY:  ${{ github.event.pull_request.body }}
+        run: bash .build_tools/cherry_pick_script/multi_branch_cherry_pick.sh create-pr
